@@ -452,6 +452,79 @@ function shootCueBall() {
   executeShot(aimAngle, Number(document.getElementById('powerSlider').value), spinX, spinY);
 }
 
+function isSegmentClear(x1, y1, x2, y2, ignoreNums = []) {
+  const dx = x2 - x1, dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return true;
+  const clearRadius = BALL_R * 1.94;
+  const clearSq = clearRadius * clearRadius;
+
+  for (const b of balls) {
+    if (b.potted || ignoreNums.includes(b.num)) continue;
+    let t = ((b.x - x1) * dx + (b.y - y1) * dy) / lenSq;
+    t = Math.max(0, Math.min(1, t));
+    const cx = x1 + t * dx, cy = y1 + t * dy;
+    const distSq = (b.x - cx) * (b.x - cx) + (b.y - cy) * (b.y - cy);
+    if (distSq < clearSq) return false;
+  }
+  return true;
+}
+
+function traceFirstHitBall(ox, oy, angle) {
+  const dx = Math.cos(angle), dy = Math.sin(angle);
+  let bestT = 1800, hitBall = null;
+  for (const b of balls) {
+    if (b.potted || b.num === 0) continue;
+    const fx = b.x - ox, fy = b.y - oy;
+    const proj = fx * dx + fy * dy;
+    if (proj <= 0) continue;
+    const perpSq = (fx * fx + fy * fy) - proj * proj;
+    const rSum = BALL_R * 2;
+    if (perpSq < rSum * rSum) {
+      const t = proj - Math.sqrt(rSum * rSum - perpSq);
+      if (t > 0 && t < bestT) {
+        bestT = t;
+        hitBall = b;
+      }
+    }
+  }
+  return hitBall;
+}
+
+function nearAnyPocket(x, y, margin = POCKET_R * 1.65) {
+  return pockets.some(([px, py]) => Math.hypot(x - px, y - py) < margin);
+}
+
+// Schätzt die Position der Weißen nach dem Stoß und wie gut sie für den Folgeball liegt
+function evaluateFollowUpPosition(ghostX, ghostY, cueDx, cueDy, powerPct, sX, sY, shotTargetNum) {
+  const travel = (powerPct / 100) * 155 * (1 - sY * 0.45);
+  let endX = ghostX + cueDx * travel + (-cueDy) * sX * 45;
+  let endY = ghostY + cueDy * travel + (cueDx) * sX * 45;
+
+  // An Banden spiegeln
+  const minX = PAD + BALL_R, maxX = LW - PAD - BALL_R;
+  const minY = PAD + BALL_R, maxY = LH - PAD - BALL_R;
+  if (endX < minX) endX = minX + (minX - endX);
+  if (endX > maxX) endX = maxX - (endX - maxX);
+  if (endY < minY) endY = minY + (minY - endY);
+  if (endY > maxY) endY = maxY - (endY - maxY);
+  endX = Math.max(minX, Math.min(maxX, endX));
+  endY = Math.max(minY, Math.min(maxY, endY));
+
+  let posScore = 0;
+  if (nearAnyPocket(endX, endY, POCKET_R * 1.7)) posScore -= 55;
+
+  const remainingTargets = balls.filter(b => !b.potted && b.num !== 0 && b.num !== shotTargetNum && isTargetAllowedForPlayer(1, b.num));
+  for (const nxt of remainingTargets) {
+    if (isSegmentClear(endX, endY, nxt.x, nxt.y, [0, nxt.num, shotTargetNum])) {
+      posScore += 14;
+      const d = Math.hypot(nxt.x - endX, nxt.y - endY);
+      posScore -= d * 0.015;
+    }
+  }
+  return posScore;
+}
+
 function scheduleAiTurn() {
   if (aiTimer) clearTimeout(aiTimer);
   aiTimer = setTimeout(() => {
@@ -462,18 +535,22 @@ function scheduleAiTurn() {
     const white = balls[0];
 
     if (freeBallPlacement || white.potted) {
-      let bestPos = { x: PAD + (LW - PAD * 2) * 0.28, y: PAD + (LH - PAD * 2) / 2 };
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const tx = PAD + BALL_R * 2 + Math.random() * (LW - PAD * 2 - BALL_R * 4);
-        const ty = PAD + BALL_R * 2 + Math.random() * (LH - PAD * 2 - BALL_R * 4);
-        if (isValidCuePlacement(tx, ty)) {
-          bestPos = { x: tx, y: ty };
-          break;
+      let bestPos = null;
+      let bestPosScore = -Infinity;
+      for (let attempt = 0; attempt < 90; attempt++) {
+        const tx = PAD + BALL_R * 2.5 + Math.random() * (LW - PAD * 2 - BALL_R * 5);
+        const ty = PAD + BALL_R * 2.5 + Math.random() * (LH - PAD * 2 - BALL_R * 5);
+        if (!isValidCuePlacement(tx, ty)) continue;
+        let s = nearAnyPocket(tx, ty, POCKET_R * 1.85) ? -50 : 12;
+        const targets = balls.filter(b => !b.potted && isTargetAllowedForPlayer(1, b.num));
+        for (const t of targets) {
+          if (isSegmentClear(tx, ty, t.x, t.y, [0, t.num])) s += 10;
         }
+        if (s > bestPosScore) { bestPosScore = s; bestPos = { x: tx, y: ty }; }
       }
       white.potted = false;
-      white.x = bestPos.x;
-      white.y = bestPos.y;
+      white.x = bestPos ? bestPos.x : PAD + (LW - PAD * 2) * 0.28;
+      white.y = bestPos ? bestPos.y : PAD + (LH - PAD * 2) / 2;
       freeBallPlacement = false;
     }
 
@@ -481,37 +558,117 @@ function scheduleAiTurn() {
     const candidates = validTargets.length ? validTargets : balls.filter(b => !b.potted && b.num !== 0);
 
     let bestShot = null;
+
     for (const target of candidates) {
       for (const [px, py] of pockets) {
         const tx = target.x - px, ty = target.y - py;
         const tDist = Math.hypot(tx, ty) || 1;
-        const ghostX = target.x + (tx / tDist) * (BALL_R * 2);
-        const ghostY = target.y + (ty / tDist) * (BALL_R * 2);
-        const angle = Math.atan2(ghostY - white.y, ghostX - white.x);
-        const distToGhost = Math.hypot(ghostX - white.x, ghostY - white.y);
+        const ux = tx / tDist, uy = ty / tDist;
+        const ghostX = target.x + ux * (BALL_R * 2);
+        const ghostY = target.y + uy * (BALL_R * 2);
 
-        const alignError = Math.abs(Math.atan2(target.y - white.y, target.x - white.x) - angle);
-        const score = (target.num === 8 ? 30 : 10) - distToGhost * 0.04 - alignError * 45;
-        if (!bestShot || score > bestShot.score) {
-          bestShot = { angle, dist: distToGhost, score };
+        const pocketClear = isSegmentClear(target.x, target.y, px, py, [0, target.num]);
+        if (!pocketClear && level !== 'anfänger') continue;
+
+        const directAngle = Math.atan2(ghostY - white.y, ghostX - white.x);
+        const directDist = Math.hypot(ghostX - white.x, ghostY - white.y);
+        const directClear = isSegmentClear(white.x, white.y, ghostX, ghostY, [0, target.num]);
+        const firstDirect = traceFirstHitBall(white.x, white.y, directAngle);
+        const legalDirect = firstDirect && isTargetAllowedForPlayer(1, firstDirect.num);
+
+        const cueDx = (ghostX - white.x) / (directDist || 1);
+        const cueDy = (ghostY - white.y) / (directDist || 1);
+        const cutDot = Math.max(-1, Math.min(1, cueDx * (-ux) + cueDy * (-uy)));
+        const cutAngle = Math.acos(cutDot);
+
+        if (directClear && (legalDirect || level === 'anfänger')) {
+          let score = 65;
+          if (target.num === 8) score += 40;
+          if (pocketClear) score += 30;
+          score -= cutAngle * (level === 'profi' ? 24 : 30);
+          score -= directDist * 0.025;
+          if (!legalDirect) score -= 65;
+
+          // Effet- & Stellungsvarianten bei Amateur und Profi testen
+          const spinCandidates = (level === 'profi')
+            ? [
+                { sX: 0, sY: 0 },
+                { sX: 0, sY: -0.45 },
+                { sX: 0, sY: 0.45 },
+                { sX: -0.35, sY: -0.25 },
+                { sX: 0.35, sY: -0.25 }
+              ]
+            : (level === 'amateur')
+            ? [
+                { sX: 0, sY: 0 },
+                { sX: 0, sY: -0.3 },
+                { sX: 0, sY: 0.35 }
+              ]
+            : [{ sX: 0, sY: 0 }];
+
+          const basePower = Math.min(82, Math.max(22, directDist * 0.13 + cutAngle * 16));
+
+          for (const sp of spinCandidates) {
+            let totalScore = score;
+            if (level === 'amateur' || level === 'profi') {
+              const posWeight = level === 'profi' ? 1.0 : 0.55;
+              totalScore += evaluateFollowUpPosition(ghostX, ghostY, cueDx, cueDy, basePower, sp.sX, sp.sY, target.num) * posWeight;
+            }
+            if (!bestShot || totalScore > bestShot.score) {
+              bestShot = { angle: directAngle, power: basePower, sX: sp.sX, sY: sp.sY, score: totalScore };
+            }
+          }
+        }
+
+        // 1-Bande-Stöße bei Amateur & Profi mit echter Reflektion prüfen
+        if ((level === 'amateur' || level === 'profi') && (!directClear || !legalDirect)) {
+          const rails = [
+            { x: ghostX, y: PAD + BALL_R + (PAD + BALL_R - ghostY) },
+            { x: ghostX, y: LH - PAD - BALL_R - (ghostY - (LH - PAD - BALL_R)) },
+            { x: PAD + BALL_R + (PAD + BALL_R - ghostX), y: ghostY },
+            { x: LW - PAD - BALL_R - (ghostX - (LW - PAD - BALL_R)), y: ghostY }
+          ];
+          for (const rPt of rails) {
+            if (rPt.x < PAD + BALL_R || rPt.x > LW - PAD - BALL_R || rPt.y < PAD + BALL_R || rPt.y > LH - PAD - BALL_R) continue;
+            if (!isSegmentClear(white.x, white.y, rPt.x, rPt.y, [0])) continue;
+            if (!isSegmentClear(rPt.x, rPt.y, ghostX, ghostY, [0, target.num])) continue;
+            const bankAngle = Math.atan2(rPt.y - white.y, rPt.x - white.x);
+            const firstBank = traceFirstHitBall(white.x, white.y, bankAngle);
+            if (firstBank && !isTargetAllowedForPlayer(1, firstBank.num)) continue;
+            const bankDist = Math.hypot(rPt.x - white.x, rPt.y - white.y) + Math.hypot(ghostX - rPt.x, ghostY - rPt.y);
+            let score = (level === 'profi' ? 62 : 44) - bankDist * 0.022;
+            if (pocketClear) score += 18;
+            const power = Math.min(88, Math.max(36, bankDist * 0.125));
+            if (!bestShot || score > bestShot.score) {
+              bestShot = { angle: bankAngle, power, sX: 0, sY: -0.2, score };
+            }
+          }
         }
       }
     }
 
-    const baseAngle = bestShot ? bestShot.angle : Math.atan2(LH / 2 - white.y, LW * 0.7 - white.x);
-    const basePower = bestShot ? Math.min(82, Math.max(25, bestShot.dist * 0.16)) : 45;
+    if (!bestShot) {
+      let fallbackAngle = Math.atan2(LH / 2 - white.y, LW * 0.7 - white.x);
+      let fallbackScore = -Infinity;
+      for (const target of candidates) {
+        const ang = Math.atan2(target.y - white.y, target.x - white.x);
+        const firstHit = traceFirstHitBall(white.x, white.y, ang);
+        let s = -Math.hypot(target.x - white.x, target.y - white.y) * 0.04;
+        if (firstHit && isTargetAllowedForPlayer(1, firstHit.num)) s += 50;
+        if (s > fallbackScore) { fallbackScore = s; fallbackAngle = ang; }
+      }
+      bestShot = { angle: fallbackAngle, power: 46, sX: 0, sY: 0 };
+    }
 
-    let jitter = 0.08, powerJitter = 12;
-    if (level === 'anfänger') { jitter = 0.24; powerJitter = 22; }
-    else if (level === 'profi') { jitter = 0.022; powerJitter = 5; }
+    let angleJitter = 0.22, powerJitter = 20;
+    if (level === 'amateur') { angleJitter = 0.028; powerJitter = 4.5; }
+    else if (level === 'profi') { angleJitter = 0.005; powerJitter = 1.8; }
 
-    const chosenAngle = baseAngle + (Math.random() - 0.5) * 2 * jitter;
-    const chosenPower = Math.min(95, Math.max(12, basePower + (Math.random() - 0.5) * 2 * powerJitter));
-    const chosenSpinX = level === 'profi' ? (Math.random() - 0.5) * 0.35 : 0;
-    const chosenSpinY = level === 'profi' ? (Math.random() - 0.5) * 0.35 : 0;
+    const chosenAngle = bestShot.angle + (Math.random() - 0.5) * 2 * angleJitter;
+    const chosenPower = Math.min(94, Math.max(16, bestShot.power + (Math.random() - 0.5) * 2 * powerJitter));
 
-    executeShot(chosenAngle, chosenPower, chosenSpinX, chosenSpinY);
-  }, 650);
+    executeShot(chosenAngle, chosenPower, bestShot.sX, bestShot.sY);
+  }, 550);
 }
 
 function stepPhysics() {
@@ -561,8 +718,8 @@ function stepPhysics() {
           const imp = -rel * 0.94;
           a.vx -= imp * nx; a.vy -= imp * ny;
           b.vx += imp * nx; b.vy += imp * ny;
-          if (a.num === 0) { a.vx += -ny * spinX * 1.4; a.vy += nx * spinX * 1.4; }
-          if (b.num === 0) { b.vx -= -ny * spinX * 1.4; b.vy -= nx * spinX * 1.4; }
+          if (a.num === 0) { a.vx += -ny * spinX * 1.4 - nx * spinY * 0.8; a.vy += nx * spinX * 1.4 - ny * spinY * 0.8; }
+          if (b.num === 0) { b.vx -= -ny * spinX * 1.4 - nx * spinY * 0.8; b.vy -= nx * spinX * 1.4 - ny * spinY * 0.8; }
         }
       }
     }
