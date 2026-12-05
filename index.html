@@ -140,15 +140,15 @@
   .imprint-body { color: #b7c2bb; font-size: 12px; margin-top: 6px; }
 
   @media (max-width: 768px) {
-    body { padding: 3px; gap: 3px; height: 100dvh; overflow: hidden; }
+    body { padding: 3px; gap: 3px; min-height: 100dvh; }
     .hud { padding: 4px 7px; gap: 5px; font-size: 11px; border-radius: 7px; }
     .hud > div:last-child { display: none; }
     .table-wrap {
       flex: 1 1 auto;
       width: 100%;
       max-width: 100%;
-      height: 100%;
-      min-height: 0;
+      height: 56dvh;
+      min-height: 210px;
       padding: 2px;
       border-width: 3px;
       border-radius: 8px;
@@ -162,7 +162,8 @@
     input[type="range"] { height: 18px; }
     .angle-row { gap: 4px; font-size: 11px; }
     button { padding: 7px 9px; font-size: 12px; }
-    .info-panel { display: none; }
+    .info-panel { padding: 6px 8px; font-size: 11px; line-height: 1.35; border-radius: 7px; gap: 8px; }
+    .imprint-body { margin-top: 4px; font-size: 10px; }
   }
 </style>
 </head>
@@ -213,8 +214,8 @@
 </div>
 
 <div class="info-panel">
-  <details>
-    <summary>8-Ball-Regeln</summary>
+  <details id="rulesDetails" ontoggle="setTimeout(updateTableOrientationAndSize, 20)">
+    <summary>Regeln</summary>
     <p style="margin:6px 0 0;">
       <strong>Kugeln:</strong> Volle (1–7), Halbe (9–15) und Schwarze 8.<br>
       <strong>Zuteilung:</strong> Nach dem Anstoß ist der Tisch offen. Die erste korrekt versenkte Gruppe gehört dem Spieler.<br>
@@ -222,7 +223,7 @@
       <strong>Fouls:</strong> Falsche Kugel zuerst getroffen, Weiße gelocht oder Kugel vom Tisch = Zugwechsel und freie Platzierung der Weißen für den Gegner.
     </p>
   </details>
-  <details>
+  <details id="imprintDetails" ontoggle="setTimeout(updateTableOrientationAndSize, 20)">
     <summary>Impressum</summary>
     <div class="imprint-body">
       Blankenhagen Spieleentwicklung, Jörg Blankenhagen, Kanalstraße 31, 73614 Schorndorf, E-Mail: spieleentwicklung@freenet.de
@@ -495,13 +496,11 @@ function nearAnyPocket(x, y, margin = POCKET_R * 1.65) {
   return pockets.some(([px, py]) => Math.hypot(x - px, y - py) < margin);
 }
 
-// Schätzt die Position der Weißen nach dem Stoß und wie gut sie für den Folgeball liegt
 function evaluateFollowUpPosition(ghostX, ghostY, cueDx, cueDy, powerPct, sX, sY, shotTargetNum) {
   const travel = (powerPct / 100) * 155 * (1 - sY * 0.45);
   let endX = ghostX + cueDx * travel + (-cueDy) * sX * 45;
   let endY = ghostY + cueDy * travel + (cueDx) * sX * 45;
 
-  // An Banden spiegeln
   const minX = PAD + BALL_R, maxX = LW - PAD - BALL_R;
   const minY = PAD + BALL_R, maxY = LH - PAD - BALL_R;
   if (endX < minX) endX = minX + (minX - endX);
@@ -589,7 +588,6 @@ function scheduleAiTurn() {
           score -= directDist * 0.025;
           if (!legalDirect) score -= 65;
 
-          // Effet- & Stellungsvarianten bei Amateur und Profi testen
           const spinCandidates = (level === 'profi')
             ? [
                 { sX: 0, sY: 0 },
@@ -620,7 +618,6 @@ function scheduleAiTurn() {
           }
         }
 
-        // 1-Bande-Stöße bei Amateur & Profi mit echter Reflektion prüfen
         if ((level === 'amateur' || level === 'profi') && (!directClear || !legalDirect)) {
           const rails = [
             { x: ghostX, y: PAD + BALL_R + (PAD + BALL_R - ghostY) },
