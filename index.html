@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Pool 8-Ball – Blankenhagen Spieleentwicklung</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  body {
+    margin: 0;
+    background: #141816;
+    color: #f3f0e6;
+    font-family: system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-height: 100dvh;
+    padding: 8px;
+    gap: 8px;
+  }
+  .hud {
+    width: 100%;
+    max-width: 960px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    background: #1f2622;
+    border: 1px solid #35413a;
+    border-radius: 10px;
+    padding: 8px 14px;
+    gap: 10px;
+    font-size: 14px;
+  }
+  .hud strong { color: #d8b467; }
+  select {
+    background: #2b332e;
+    color: #f3f0e6;
+    border: 1px solid #48564e;
+    border-radius: 6px;
+    padding: 4px 8px;
+    font-size: 13px;
+  }
+  .table-wrap {
+    width: 100%;
+    max-width: 960px;
+    flex: 1 1 auto;
+    min-height: 240px;
+    background: #3b2314;
+    border: 6px solid #28160c;
+    border-radius: 14px;
+    padding: 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.6);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  canvas#table {
+    display: block;
+    border-radius: 8px;
+    touch-action: none;
+  }
+  .controls {
+    width: 100%;
+    max-width: 960px;
+    display: grid;
+    grid-template-columns: 150px 1fr auto;
+    gap: 12px;
+    align-items: center;
+    background: #1f2622;
+    border: 1px solid #35413a;
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .cue-ball-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .cue-ball-box span { font-size: 12px; color: #c8d1cb; }
+  canvas#cuePad {
+    width: 96px;
+    height: 96px;
+    touch-action: none;
+    cursor: crosshair;
+  }
+  .power-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .power-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  input[type="range"] {
+    flex: 1;
+    accent-color: #d8b467;
+    height: 24px;
+  }
+  .angle-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+  }
+  button {
+    background: #2f5e42;
+    color: #fff;
+    border: 1px solid #4c8c65;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-weight: 600;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  button:hover { background: #397250; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.secondary { background: #2b332e; border-color: #48564e; }
+  .btn-col { display: flex; flex-direction: column; gap: 6px; }
+  .info-panel {
+    width: 100%;
+    max-width: 960px;
+    background: #1f2622;
+    border: 1px solid #35413a;
+    border-radius: 10px;
+    padding: 8px 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+  }
+  details { flex: 1 1 260px; }
+  summary { cursor: pointer; font-weight: 600; color: #d8b467; }
+  .imprint-body { color: #b7c2bb; font-size: 12px; margin-top: 6px; }
+
+  @media (max-width: 768px) {
+    body { padding: 3px; gap: 3px; height: 100dvh; overflow: hidden; }
+    .hud { padding: 4px 7px; gap: 5px; font-size: 11px; border-radius: 7px; }
+    .hud > div:last-child { display: none; }
+    .table-wrap {
+      flex: 1 1 auto;
+      width: 100%;
+      max-width: 100%;
+      height: 100%;
+      min-height: 0;
+      padding: 2px;
+      border-width: 3px;
+      border-radius: 8px;
+    }
+    .controls { padding: 5px 7px; gap: 6px; grid-template-columns: 64px 1fr auto; border-radius: 7px; }
+    .cue-ball-box { gap: 1px; }
+    .cue-ball-box span { font-size: 9px; }
+    canvas#cuePad { width: 54px; height: 54px; }
+    .power-box { gap: 3px; }
+    .power-row { gap: 5px; font-size: 11px; }
+    input[type="range"] { height: 18px; }
+    .angle-row { gap: 4px; font-size: 11px; }
+    button { padding: 7px 9px; font-size: 12px; }
+    .info-panel { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="hud">
+  <div>Spieler 1: <strong id="p1Group">Offen</strong> | KI: <strong id="p2Group">Offen</strong></div>
+  <div>
+    Level:
+    <select id="aiLevel" onchange="resetGame()">
+      <option value="anfänger">Anfänger</option>
+      <option value="amateur" selected>Amateur</option>
+      <option value="profi">Profi</option>
+    </select>
+  </div>
+  <div>Am Zug: <strong id="turnLabel">Spieler 1</strong> | Ziel: <strong id="targetLabel">Volle (1–7) / Halbe (9–15)</strong></div>
+  <div id="statusMsg" style="color:#9ad1ad;">Zielen, Kontaktpunkt &amp; Kraft wählen</div>
+</div>
+
+<div class="table-wrap" id="tableWrap">
+  <canvas id="table" width="900" height="450"></canvas>
+</div>
+
+<div class="controls">
+  <div class="cue-ball-box">
+    <span>Spielball-Treffpunkt</span>
+    <canvas id="cuePad" width="120" height="120"></canvas>
+  </div>
+
+  <div class="power-box">
+    <div class="power-row">
+      <label for="powerSlider">Kraft:</label>
+      <input id="powerSlider" type="range" min="5" max="100" value="45">
+      <strong id="powerVal">45%</strong>
+    </div>
+    <div class="angle-row">
+      <span>Winkel:</span>
+      <button class="secondary" style="padding:4px 10px;" onclick="nudgeAngle(-0.02)">-</button>
+      <span id="angleVal">0°</span>
+      <button class="secondary" style="padding:4px 10px;" onclick="nudgeAngle(0.02)">+</button>
+      <button class="secondary" style="padding:4px 10px; margin-left:auto;" onclick="resetGame()">Neu</button>
+    </div>
+  </div>
+
+  <div class="btn-col">
+    <button id="shootBtn" onclick="shootCueBall()">Stoßen</button>
+  </div>
+</div>
+
+<div class="info-panel">
+  <details>
+    <summary>8-Ball-Regeln</summary>
+    <p style="margin:6px 0 0;">
+      <strong>Kugeln:</strong> Volle (1–7), Halbe (9–15) und Schwarze 8.<br>
+      <strong>Zuteilung:</strong> Nach dem Anstoß ist der Tisch offen. Die erste korrekt versenkte Gruppe gehört dem Spieler.<br>
+      <strong>Zugrecht &amp; 8:</strong> Eigene versenkte Kugeln halten am Zug. Die 8 muss zum Schluss eingelocht werden (zu frühes Lochen verliert das Spiel).<br>
+      <strong>Fouls:</strong> Falsche Kugel zuerst getroffen, Weiße gelocht oder Kugel vom Tisch = Zugwechsel und freie Platzierung der Weißen für den Gegner.
+    </p>
+  </details>
+  <details>
+    <summary>Impressum</summary>
+    <div class="imprint-body">
+      Blankenhagen Spieleentwicklung, Jörg Blankenhagen, Kanalstraße 31, 73614 Schorndorf, E-Mail: spieleentwicklung@freenet.de
+    </div>
+  </details>
+</div>
+
+<script>
+const LW = 900, LH = 450, PAD = 34;
+const BALL_R = 9, POCKET_R = 17;
+
+const BALL_COLORS = {
+  1: '#e5b80b', 2: '#1d5fd6', 3: '#c82828', 4: '#6b3fa0',
+  5: '#e66b19', 6: '#1e7e34', 7: '#7a2525', 8: '#18191a',
+  9: '#e5b80b', 10: '#1d5fd6', 11: '#c82828', 12: '#6b3fa0',
+  13: '#e66b19', 14: '#1e7e34', 15: '#7a2525'
+};
+
+const pockets = [
+  [PAD, PAD], [LW / 2, PAD - 4], [LW - PAD, PAD],
+  [PAD, LH - PAD], [LW / 2, LH - PAD + 4], [LW - PAD, LH - PAD]
+];
+
+let balls = [];
+let aimAngle = 0, spinX = 0, spinY = 0;
+let currentPlayer = 1; // 1 = Spieler 1, 2 = KI
+let playerGroups = [null, null]; // null | 'solid' | 'stripe'
+let freeBallPlacement = false;
+let pottedThisShot = [], firstHitNum = null, ballOffTable = false;
+let draggingAim = false, animId = null, aiTimer = null, portraitTable = false;
+
+const tableWrap = document.getElementById('tableWrap');
+const tableCanvas = document.getElementById('table');
+const ctx = tableCanvas.getContext('2d');
+const padCanvas = document.getElementById('cuePad');
+const pctx = padCanvas.getContext('2d');
+
+function updateTableOrientationAndSize() {
+  const rect = tableWrap.getBoundingClientRect();
+  const isMobile = window.innerWidth <= 768;
+  const padSpace = isMobile ? 6 : 12;
+  const innerW = Math.max(120, rect.width - padSpace);
+  const innerH = Math.max(120, rect.height - padSpace);
+  portraitTable = innerH > innerW;
+
+  if (portraitTable) {
+    tableCanvas.width = LH;
+    tableCanvas.height = LW;
+  } else {
+    tableCanvas.width = LW;
+    tableCanvas.height = LH;
+  }
+
+  const ratio = portraitTable ? (LH / LW) : (LW / LH);
+  let drawW = innerW;
+  let drawH = drawW / ratio;
+  if (drawH > innerH) {
+    drawH = innerH;
+    drawW = drawH * ratio;
+  }
+  tableCanvas.style.width = Math.round(drawW) + 'px';
+  tableCanvas.style.height = Math.round(drawH) + 'px';
+  draw();
+}
+
+function toCanvasPt(lx, ly) {
+  if (!portraitTable) {
+    return { x: LW - lx, y: LH - ly };
+  }
+  return { x: ly, y: LW - lx };
+}
+
+function toLogicalPt(cx, cy) {
+  if (!portraitTable) {
+    return { x: LW - cx, y: LH - cy };
+  }
+  return { x: LW - cy, y: cx };
+}
+
+function getBallGroup(num) {
+  if (num >= 1 && num <= 7) return 'solid';
+  if (num >= 9 && num <= 15) return 'stripe';
+  if (num === 8) return 'eight';
+  return 'cue';
+}
+
+function makeBall(num, x, y) {
+  return { num, x, y, vx: 0, vy: 0, potted: false };
+}
+
+function setupBalls() {
+  balls = [];
+  const playW = LW - PAD * 2, playH = LH - PAD * 2;
+  const centerY = PAD + playH / 2;
+
+  balls.push(makeBall(0, PAD + playW * 0.24, centerY));
+
+  const rackX = PAD + playW * 0.68;
+  const dx = BALL_R * 1.78, dy = BALL_R * 1.04;
+  const rackOrder = [
+    1,
+    9, 2,
+    3, 8, 10,
+    11, 4, 12, 5,
+    6, 13, 7, 14, 15
+  ];
+
+  let idx = 0;
+  for (let col = 0; col < 5; col++) {
+    for (let row = 0; row <= col; row++) {
+      const bx = rackX + col * dx;
+      const by = centerY + (row - col / 2) * dy * 2;
+      balls.push(makeBall(rackOrder[idx++], bx, by));
+    }
+  }
+}
+
+function resetGame() {
+  if (aiTimer) { clearTimeout(aiTimer); aiTimer = null; }
+  playerGroups = [null, null];
+  currentPlayer = 1;
+  freeBallPlacement = false;
+  pottedThisShot = [];
+  firstHitNum = null;
+  ballOffTable = false;
+  aimAngle = 0;
+  setupBalls();
+  updateHud('Neues Spiel – Tisch offen');
+  draw();
+}
+
+function nudgeAngle(delta) {
+  if (currentPlayer === 2 || anyMoving() || freeBallPlacement) return;
+  aimAngle += delta;
+  document.getElementById('angleVal').textContent = Math.round((aimAngle * 180 / Math.PI) % 360) + '°';
+  draw();
+}
+
+function remainingGroupCount(playerIdx) {
+  const grp = playerGroups[playerIdx];
+  if (!grp) return 99;
+  return balls.filter(b => !b.potted && getBallGroup(b.num) === grp).length;
+}
+
+function isTargetAllowedForPlayer(playerIdx, num) {
+  if (num === 0) return false;
+  const grp = playerGroups[playerIdx];
+  if (!grp) {
+    return num !== 8;
+  }
+  if (remainingGroupCount(playerIdx) === 0) {
+    return num === 8;
+  }
+  return getBallGroup(num) === grp;
+}
+
+function formatGroupName(grp) {
+  if (grp === 'solid') return 'Volle (1–7)';
+  if (grp === 'stripe') return 'Halbe (9–15)';
+  return 'Offen';
+}
+
+function getTargetLabelText() {
+  const grp = playerGroups[currentPlayer - 1];
+  if (!grp) return 'Volle (1–7) / Halbe (9–15)';
+  if (remainingGroupCount(currentPlayer - 1) === 0) return 'Schwarze 8';
+  return formatGroupName(grp);
+}
+
+function updateHud(msg) {
+  document.getElementById('p1Group').textContent = formatGroupName(playerGroups[0]);
+  document.getElementById('p2Group').textContent = formatGroupName(playerGroups[1]);
+  document.getElementById('turnLabel').textContent = currentPlayer === 1 ? 'Spieler 1' : 'KI';
+  document.getElementById('targetLabel').textContent = getTargetLabelText();
+  document.getElementById('shootBtn').disabled = (currentPlayer === 2 || anyMoving() || freeBallPlacement);
+  if (msg) document.getElementById('statusMsg').textContent = msg;
+}
+
+function anyMoving() {
+  return balls.some(b => !b.potted && (Math.hypot(b.vx, b.vy) > 0.08));
+}
+
+function isValidCuePlacement(lx, ly) {
+  if (lx < PAD + BALL_R || lx > LW - PAD - BALL_R || ly < PAD + BALL_R || ly > LH - PAD - BALL_R) return false;
+  return !balls.some(b => b.num !== 0 && !b.potted && Math.hypot(b.x - lx, b.y - ly) < BALL_R * 2.15);
+}
+
+function placeFreeCueBall(lx, ly) {
+  if (!isValidCuePlacement(lx, ly)) return false;
+  const white = balls[0];
+  white.potted = false;
+  white.vx = 0;
+  white.vy = 0;
+  white.x = lx;
+  white.y = ly;
+  freeBallPlacement = false;
+  updateHud('Weiße platziert – jetzt zielen und stoßen');
+  draw();
+  return true;
+}
+
+function executeShot(angle, powerPct, sX, sY) {
+  if (anyMoving() || freeBallPlacement) return;
+  const white = balls[0];
+  if (white.potted) {
+    white.potted = false;
+    white.x = PAD + (LW - PAD * 2) * 0.24;
+    white.y = PAD + (LH - PAD * 2) / 2;
+  }
+  aimAngle = angle;
+  spinX = sX;
+  spinY = sY;
+  document.getElementById('angleVal').textContent = Math.round((aimAngle * 180 / Math.PI) % 360) + '°';
+
+  const power = (powerPct / 100) * 17;
+  white.vx = Math.cos(aimAngle) * power;
+  white.vy = Math.sin(aimAngle) * power;
+  pottedThisShot = [];
+  firstHitNum = null;
+  ballOffTable = false;
+  updateHud(currentPlayer === 1 ? 'Ball läuft...' : 'KI stößt...');
+  if (!animId) loop();
+}
+
+function shootCueBall() {
+  if (currentPlayer !== 1 || anyMoving() || freeBallPlacement) return;
+  executeShot(aimAngle, Number(document.getElementById('powerSlider').value), spinX, spinY);
+}
+
+function scheduleAiTurn() {
+  if (aiTimer) clearTimeout(aiTimer);
+  aiTimer = setTimeout(() => {
+    aiTimer = null;
+    if (currentPlayer !== 2 || anyMoving()) return;
+
+    const level = document.getElementById('aiLevel').value;
+    const white = balls[0];
+
+    if (freeBallPlacement || white.potted) {
+      let bestPos = { x: PAD + (LW - PAD * 2) * 0.28, y: PAD + (LH - PAD * 2) / 2 };
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const tx = PAD + BALL_R * 2 + Math.random() * (LW - PAD * 2 - BALL_R * 4);
+        const ty = PAD + BALL_R * 2 + Math.random() * (LH - PAD * 2 - BALL_R * 4);
+        if (isValidCuePlacement(tx, ty)) {
+          bestPos = { x: tx, y: ty };
+          break;
+        }
+      }
+      white.potted = false;
+      white.x = bestPos.x;
+      white.y = bestPos.y;
+      freeBallPlacement = false;
+    }
+
+    const validTargets = balls.filter(b => !b.potted && isTargetAllowedForPlayer(1, b.num));
+    const candidates = validTargets.length ? validTargets : balls.filter(b => !b.potted && b.num !== 0);
+
+    let bestShot = null;
+    for (const target of candidates) {
+      for (const [px, py] of pockets) {
+        const tx = target.x - px, ty = target.y - py;
+        const tDist = Math.hypot(tx, ty) || 1;
+        const ghostX = target.x + (tx / tDist) * (BALL_R * 2);
+        const ghostY = target.y + (ty / tDist) * (BALL_R * 2);
+        const angle = Math.atan2(ghostY - white.y, ghostX - white.x);
+        const distToGhost = Math.hypot(ghostX - white.x, ghostY - white.y);
+
+        const alignError = Math.abs(Math.atan2(target.y - white.y, target.x - white.x) - angle);
+        const score = (target.num === 8 ? 30 : 10) - distToGhost * 0.04 - alignError * 45;
+        if (!bestShot || score > bestShot.score) {
+          bestShot = { angle, dist: distToGhost, score };
+        }
+      }
+    }
+
+    const baseAngle = bestShot ? bestShot.angle : Math.atan2(LH / 2 - white.y, LW * 0.7 - white.x);
+    const basePower = bestShot ? Math.min(82, Math.max(25, bestShot.dist * 0.16)) : 45;
+
+    let jitter = 0.08, powerJitter = 12;
+    if (level === 'anfänger') { jitter = 0.24; powerJitter = 22; }
+    else if (level === 'profi') { jitter = 0.022; powerJitter = 5; }
+
+    const chosenAngle = baseAngle + (Math.random() - 0.5) * 2 * jitter;
+    const chosenPower = Math.min(95, Math.max(12, basePower + (Math.random() - 0.5) * 2 * powerJitter));
+    const chosenSpinX = level === 'profi' ? (Math.random() - 0.5) * 0.35 : 0;
+    const chosenSpinY = level === 'profi' ? (Math.random() - 0.5) * 0.35 : 0;
+
+    executeShot(chosenAngle, chosenPower, chosenSpinX, chosenSpinY);
+  }, 650);
+}
+
+function stepPhysics() {
+  const friction = 0.988;
+  for (const b of balls) {
+    if (b.potted) continue;
+    b.x += b.vx;
+    b.y += b.vy;
+    b.vx *= friction;
+    b.vy *= friction;
+    if (Math.hypot(b.vx, b.vy) < 0.08) { b.vx = 0; b.vy = 0; }
+
+    if (b.x - BALL_R < PAD) { b.x = PAD + BALL_R; b.vx = -b.vx * 0.85; }
+    if (b.x + BALL_R > LW - PAD) { b.x = LW - PAD - BALL_R; b.vx = -b.vx * 0.85; }
+    if (b.y - BALL_R < PAD) { b.y = PAD + BALL_R; b.vy = -b.vy * 0.85; }
+    if (b.y + BALL_R > LH - PAD) { b.y = LH - PAD - BALL_R; b.vy = -b.vy * 0.85; }
+
+    for (const [px, py] of pockets) {
+      if (Math.hypot(b.x - px, b.y - py) < POCKET_R) {
+        b.potted = true;
+        b.vx = 0; b.vy = 0;
+        pottedThisShot.push(b.num);
+        break;
+      }
+    }
+  }
+
+  for (let i = 0; i < balls.length; i++) {
+    for (let j = i + 1; j < balls.length; j++) {
+      const a = balls[i], b = balls[j];
+      if (a.potted || b.potted) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0 && dist < BALL_R * 2) {
+        if ((a.num === 0 || b.num === 0) && firstHitNum === null) {
+          const other = a.num === 0 ? b : a;
+          firstHitNum = other.num;
+        }
+        const nx = dx / dist, ny = dy / dist;
+        const overlap = BALL_R * 2 - dist;
+        a.x -= nx * overlap * 0.5; a.y -= ny * overlap * 0.5;
+        b.x += nx * overlap * 0.5; b.y += ny * overlap * 0.5;
+
+        const dvx = b.vx - a.vx, dvy = b.vy - a.vy;
+        const rel = dvx * nx + dvy * ny;
+        if (rel < 0) {
+          const imp = -rel * 0.94;
+          a.vx -= imp * nx; a.vy -= imp * ny;
+          b.vx += imp * nx; b.vy += imp * ny;
+          if (a.num === 0) { a.vx += -ny * spinX * 1.4; a.vy += nx * spinX * 1.4; }
+          if (b.num === 0) { b.vx -= -ny * spinX * 1.4; b.vy -= nx * spinX * 1.4; }
+        }
+      }
+    }
+  }
+}
+
+function endGameWithWinner(winnerName, reasonText) {
+  freeBallPlacement = false;
+  updateHud(`${reasonText} – Sieger: ${winnerName}`);
+  currentPlayer = 0;
+}
+
+function finishTurnCheck() {
+  if (currentPlayer === 0) return;
+
+  const pIdx = currentPlayer - 1;
+  const otherIdx = pIdx === 0 ? 1 : 0;
+  const whitePotted = pottedThisShot.includes(0);
+  const eightPotted = pottedThisShot.includes(8);
+  const objectPotted = pottedThisShot.filter(n => n !== 0 && n !== 8);
+
+  const canShootEightNow = playerGroups[pIdx] !== null && remainingGroupCount(pIdx) === 0;
+  const firstHitValid = firstHitNum !== null && isTargetAllowedForPlayer(pIdx, firstHitNum);
+
+  if (eightPotted) {
+    if (canShootEightNow && !whitePotted && !ballOffTable && firstHitValid) {
+      endGameWithWinner(currentPlayer === 1 ? 'Spieler 1' : 'KI', 'Schwarze 8 regelgerecht versenkt');
+    } else {
+      endGameWithWinner(otherIdx === 0 ? 'Spieler 1' : 'KI', 'Foul mit Schwarzer 8 – Spiel verloren');
+    }
+    return;
+  }
+
+  const foul = whitePotted || ballOffTable || !firstHitValid;
+  if (foul) {
+    currentPlayer = otherIdx + 1;
+    freeBallPlacement = true;
+    if (whitePotted) {
+      balls[0].potted = true;
+    }
+    const reason = whitePotted ? 'Weiße gelocht' : (!firstHitValid ? 'Falsche Kugel zuerst getroffen' : 'Foul');
+    updateHud(`Foul (${reason}) – Zugwechsel & freie Weiße`);
+    if (currentPlayer === 2) scheduleAiTurn();
+    return;
+  }
+
+  if (playerGroups[pIdx] === null && objectPotted.length > 0) {
+    const firstGrp = getBallGroup(objectPotted[0]);
+    if (firstGrp === 'solid' || firstGrp === 'stripe') {
+      playerGroups[pIdx] = firstGrp;
+      playerGroups[otherIdx] = firstGrp === 'solid' ? 'stripe' : 'solid';
+    }
+  }
+
+  const ownGrp = playerGroups[pIdx];
+  const pottedOwnBall = ownGrp
+    ? objectPotted.some(n => getBallGroup(n) === ownGrp)
+    : objectPotted.length > 0;
+
+  if (pottedOwnBall) {
+    updateHud(currentPlayer === 1 ? 'Kugel versenkt – du bleibst am Zug!' : 'KI locht – KI bleibt am Zug');
+    if (currentPlayer === 2) scheduleAiTurn();
+  } else {
+    currentPlayer = otherIdx + 1;
+    updateHud('Kein eigener Ball gelocht – Zugwechsel');
+    if (currentPlayer === 2) scheduleAiTurn();
+  }
+}
+
+function drawSingleTargetLine(white) {
+  if (white.potted || anyMoving() || currentPlayer !== 1 || freeBallPlacement) return;
+  const dx = Math.cos(aimAngle), dy = Math.sin(aimAngle);
+
+  let hitDist = 1400, targetBall = null;
+  for (const b of balls) {
+    if (b.potted || b.num === 0) continue;
+    const fx = b.x - white.x, fy = b.y - white.y;
+    const proj = fx * dx + fy * dy;
+    if (proj <= 0) continue;
+    const perpSq = (fx * fx + fy * fy) - proj * proj;
+    const rSum = BALL_R * 2;
+    if (perpSq < rSum * rSum) {
+      const thc = Math.sqrt(rSum * rSum - perpSq);
+      const t = proj - thc;
+      if (t > 0 && t < hitDist) {
+        hitDist = t;
+        targetBall = b;
+      }
+    }
+  }
+
+  const endX = white.x + dx * hitDist;
+  const endY = white.y + dy * hitDist;
+
+  const pStart = toCanvasPt(white.x, white.y);
+  const pEnd = toCanvasPt(endX, endY);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(pStart.x, pStart.y);
+  ctx.lineTo(pEnd.x, pEnd.y);
+  const allowed = targetBall && isTargetAllowedForPlayer(0, targetBall.num);
+  ctx.strokeStyle = allowed ? 'rgba(255, 240, 160, 0.85)' : 'rgba(255, 255, 255, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([6, 5]);
+  ctx.stroke();
+
+  if (targetBall) {
+    const pt = toCanvasPt(targetBall.x, targetBall.y);
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, BALL_R + 2, 0, Math.PI * 2);
+    ctx.strokeStyle = allowed ? '#7cf29c' : '#ff7b7b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawBall(b) {
+  if (b.potted) return;
+  const cp = toCanvasPt(b.x, b.y);
+  const baseColor = b.num === 0 ? '#f7f7f2' : BALL_COLORS[b.num];
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cp.x, cp.y, BALL_R, 0, Math.PI * 2);
+  ctx.fillStyle = baseColor;
+  ctx.fill();
+
+  if (b.num >= 9 && b.num <= 15) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cp.x, cp.y, BALL_R, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = '#f7f7f2';
+    ctx.fillRect(cp.x - BALL_R, cp.y - BALL_R * 0.42, BALL_R * 2, BALL_R * 0.84);
+    ctx.restore();
+  }
+
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+  ctx.beginPath();
+  ctx.arc(cp.x, cp.y, BALL_R, 0, Math.PI * 2);
+  ctx.stroke();
+
+  if (b.num > 0) {
+    ctx.fillStyle = b.num === 8 ? '#ffffff' : '#111111';
+    ctx.font = 'bold 7px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(b.num), cp.x, cp.y + 0.3);
+  }
+
+  ctx.beginPath();
+  ctx.arc(cp.x - 2.5, cp.y - 2.5, 2.1, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.45)';
+  ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, tableCanvas.width, tableCanvas.height);
+
+  ctx.fillStyle = '#1b6b3a';
+  ctx.fillRect(0, 0, tableCanvas.width, tableCanvas.height);
+
+  const tl = toCanvasPt(PAD, PAD);
+  const tr = toCanvasPt(LW - PAD, PAD);
+  const br = toCanvasPt(LW - PAD, LH - PAD);
+  const bl = toCanvasPt(PAD, LH - PAD);
+
+  ctx.strokeStyle = '#2d9656';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(tl.x, tl.y);
+  ctx.lineTo(tr.x, tr.y);
+  ctx.lineTo(br.x, br.y);
+  ctx.lineTo(bl.x, bl.y);
+  ctx.closePath();
+  ctx.stroke();
+
+  for (const [px, py] of pockets) {
+    const cp = toCanvasPt(px, py);
+    ctx.beginPath();
+    ctx.arc(cp.x, cp.y, POCKET_R, 0, Math.PI * 2);
+    ctx.fillStyle = '#0c0e0d';
+    ctx.fill();
+  }
+
+  drawSingleTargetLine(balls[0]);
+
+  for (const b of balls) {
+    drawBall(b);
+  }
+
+  drawCuePad();
+}
+
+function drawCuePad() {
+  const cx = padCanvas.width / 2, cy = padCanvas.height / 2, r = 46;
+  pctx.clearRect(0, 0, padCanvas.width, padCanvas.height);
+
+  pctx.beginPath();
+  pctx.arc(cx, cy, r, 0, Math.PI * 2);
+  pctx.fillStyle = '#f5f2e6';
+  pctx.fill();
+  pctx.lineWidth = 2;
+  pctx.strokeStyle = '#9aa39d';
+  pctx.stroke();
+
+  pctx.strokeStyle = 'rgba(0,0,0,0.18)';
+  pctx.lineWidth = 1;
+  pctx.beginPath();
+  pctx.moveTo(cx - r, cy); pctx.lineTo(cx + r, cy);
+  pctx.moveTo(cx, cy - r); pctx.lineTo(cx, cy + r);
+  pctx.stroke();
+
+  const dotX = cx + spinX * (r - 8);
+  const dotY = cy + spinY * (r - 8);
+  pctx.beginPath();
+  pctx.arc(dotX, dotY, 6, 0, Math.PI * 2);
+  pctx.fillStyle = '#c82828';
+  pctx.fill();
+}
+
+function loop() {
+  stepPhysics();
+  draw();
+  if (anyMoving()) {
+    animId = requestAnimationFrame(loop);
+  } else {
+    animId = null;
+    finishTurnCheck();
+    draw();
+  }
+}
+
+function handleTablePointerDown(e) {
+  if (currentPlayer !== 1 || anyMoving()) return;
+  const rect = tableCanvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (tableCanvas.width / rect.width);
+  const cy = (e.clientY - rect.top) * (tableCanvas.height / rect.height);
+  const logPt = toLogicalPt(cx, cy);
+
+  if (freeBallPlacement) {
+    placeFreeCueBall(logPt.x, logPt.y);
+    return;
+  }
+
+  draggingAim = true;
+  const white = balls[0];
+  aimAngle = Math.atan2(logPt.y - white.y, logPt.x - white.x);
+  document.getElementById('angleVal').textContent = Math.round((aimAngle * 180 / Math.PI) % 360) + '°';
+  draw();
+}
+
+function handleTablePointerMove(e) {
+  if (!draggingAim || currentPlayer !== 1 || anyMoving() || freeBallPlacement) return;
+  const rect = tableCanvas.getBoundingClientRect();
+  const cx = (e.clientX - rect.left) * (tableCanvas.width / rect.width);
+  const cy = (e.clientY - rect.top) * (tableCanvas.height / rect.height);
+  const logPt = toLogicalPt(cx, cy);
+  const white = balls[0];
+  aimAngle = Math.atan2(logPt.y - white.y, logPt.x - white.x);
+  document.getElementById('angleVal').textContent = Math.round((aimAngle * 180 / Math.PI) % 360) + '°';
+  draw();
+}
+
+tableCanvas.addEventListener('pointerdown', handleTablePointerDown);
+tableCanvas.addEventListener('pointermove', handleTablePointerMove);
+window.addEventListener('pointerup', () => { draggingAim = false; });
+
+function setSpinFromPad(e) {
+  if (currentPlayer !== 1 || anyMoving()) return;
+  const rect = padCanvas.getBoundingClientRect();
+  const px = (e.clientX - rect.left) * (padCanvas.width / rect.width);
+  const py = (e.clientY - rect.top) * (padCanvas.height / rect.height);
+  const cx = padCanvas.width / 2, cy = padCanvas.height / 2, maxR = 38;
+  let dx = px - cx, dy = py - cy;
+  const dist = Math.hypot(dx, dy);
+  if (dist > maxR) { dx = dx / dist * maxR; dy = dy / dist * maxR; }
+  spinX = dx / maxR;
+  spinY = dy / maxR;
+  drawCuePad();
+}
+let draggingPad = false;
+padCanvas.addEventListener('pointerdown', e => { draggingPad = true; setSpinFromPad(e); });
+padCanvas.addEventListener('pointermove', e => { if (draggingPad) setSpinFromPad(e); });
+window.addEventListener('pointerup', () => { draggingPad = false; });
+
+document.getElementById('powerSlider').addEventListener('input', e => {
+  document.getElementById('powerVal').textContent = e.target.value + '%';
+});
+
+window.addEventListener('resize', updateTableOrientationAndSize);
+setupBalls();
+updateHud();
+updateTableOrientationAndSize();
+</script>
+</body>
+</html>
